@@ -1017,8 +1017,8 @@ function populationDensityAt(a,b,ct,n){
  let terrain=cl(1-Math.max(0,relief-35)/520,.045,1),rural=base*terrain;
  let q=settledAt(a,b,ct);if(!q.t)return rural;
  let t=q.t,peak=t.rank==='大都市'?22000:t.rank==='都市'?12500:t.rank==='町'?4200:t.rank==='村'?1600:650;
- let urban=peak*(.62+.66*hash(t.i,t.j,3203))*(.85+.3*wealth)*Math.pow(q.core,1.35);
- let fringe=(t.rank==='大都市'?1000:t.rank==='都市'?450:180)*q.p*q.p;
+ let urban=peak*(.62+.66*hash(t.i,t.j,3203))*(.85+.3*wealth)*Math.pow(q.core,4.2);
+ let fringe=(t.rank==='大都市'?480:t.rank==='都市'?220:100)*q.p*q.p;
  return cl(rural+urban+fringe,0,55000)
 }
 const populationCache=new Map();
