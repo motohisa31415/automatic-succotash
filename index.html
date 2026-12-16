@@ -841,7 +841,7 @@ function bridgeSurfaceAt(x,z,landY=ground(x,z)){
  let r=riverInfo(x,z);if(!r.width||Math.abs(r.d)-r.width*.5>Math.max(110,hydroMaxWidth(continentAt(x,z).c||{bound:0})))return null;
  let i=Math.floor(x/ROAD_TILE),j=Math.floor(z/ROAD_TILE),key=i+','+j,L=i*ROAD_TILE,B=j*ROAD_TILE;
  let list=roadCache(roadTiles,key,256,()=>roadsInBox(L-12,B-12,L+ROAD_TILE+12,B+ROAD_TILE+12));
- return bridgeDeckFromPlans(bridgeCutPlans(list),x,z,landY)
+ return bridgeDeckFromPlans(bridgeCutPlans(list.filter(s=>x>=s.minX&&x<=s.maxX&&z>=s.minZ&&z<=s.maxZ&&segmentDistance(s.a,s.b,x,z)<=s.width*.5)),x,z,landY)
 }
 function driveSurfaceAllowed(a,b){
  let g=ground(a,b);
