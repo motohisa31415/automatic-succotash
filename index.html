@@ -1036,9 +1036,18 @@ function populationJob(a,b,level){
   if(o.id.includes(':wild:')){let parts=o.id.split(':');let i=Number(parts.at(-2)),j=Number(parts.at(-1)),B=o.size;cx=(i+.5)*B;cz=(j+.5)*B;rx=rz=B*1.25}
   else{cx=t.cx+o.cx;cz=t.cz+o.cz;rx=rz=nominal*1.6}
  }else if(kind==='town'){
-  cx=o.cx;cz=o.cz;rx=rz=o.active?Math.max(5000,o.radius*1.5):6000;
+  cx=o.cx;cz=o.cz;
+  if(o.active){
+   // A municipality may include rural territory beyond its built-up core.
+   rx=rz=Math.max(o.radius*1.13+800,o.id.startsWith('t:')?30000:6500);
+   let n=countryAt(a,b),parent=municipalParentAt(a,b,n);
+   if(parent&&Number.isFinite(parent.size)&&Number.isFinite(parent.cx)){
+    let r=parent.size*1.65,L=Math.max(cx-rx,parent.cx-r),R=Math.min(cx+rx,parent.cx+r),B=Math.max(cz-rz,parent.cz-r),T=Math.min(cz+rz,parent.cz+r);
+    if(R>L&&T>B){cx=(L+R)/2;cz=(B+T)/2;rx=(R-L)/2;rz=(T-B)/2}
+   }
+  }else rx=rz=3000;
  }else{cx=o.cx;cz=o.cz;rx=rz=Math.max(1000,o.size)*1.65}
- let N=kind==='continent'||kind==='country'?40:kind==='town'||kind==='district'?20:28;
+ let N=kind==='continent'||kind==='country'?40:kind==='town'?32:kind==='district'?24:28;
  return {key,name:o.name,kind,id:o.id,cx,cz,rx,rz,N,next:0,hits:0,sum:0,area:0,seed,anchorX:a,anchorZ:b}
 }
 function populationStep(j,limit=Infinity,clock=()=>performance.now()){
@@ -1172,7 +1181,7 @@ if(names.length>=policy.labels||s>=8&&r>3)continue;let label=(['首都 ','州都
 drawPoliticalMarks();
 let px=X(x),py=Y(z),inside=px>=0&&px<=w&&py>=0&&py<=h;actx.save();actx.translate(cl(px,13,w-13),cl(py,13,h-13));actx.rotate(inside?yaw:Math.atan2(px-w/2,-(py-h/2)));actx.fillStyle='#fff';actx.strokeStyle='#173e54';actx.lineWidth=2.5;actx.beginPath();actx.moveTo(0,-11);actx.lineTo(7,8);actx.lineTo(0,4);actx.lineTo(-7,8);actx.closePath();actx.fill();actx.stroke();actx.restore();
 
-let infoKey=seed+':'+v.level+':'+Math.round(atlasX)+':'+Math.round(atlasZ);if(!atlasPointers.size&&performance.now()>=atlasQuietUntil&&infoKey!==atlasInfoKey){atlasInfoKey=infoKey;let popPoint=atlasFitFocus||{x:atlasX,z:atlasZ};showPopulation(popPoint.x,popPoint.z,v.level);let geo=hierarchy(atlasX,atlasZ),pol=politicalInfo(geo,atlasX,atlasZ);$('atlasInfo').textContent=({continent:'大陸',country:'国',province:'州',county:'郡',subcounty:'支郡',town:'街',district:'地区'})[v.level]+'地図 ｜ '+[geo.continent?.name,geo.country?.name,pol.province,pol.county,pol.subcounty,pol.role,geo.town?.name,geo.district?.name].filter(Boolean).join(' / ')+' ｜ X '+Math.round(atlasX)+' Z '+Math.round(atlasZ)}
+let infoKey=seed+':'+v.level+':'+Math.round(atlasX)+':'+Math.round(atlasZ);if(!atlasPointers.size&&performance.now()>=atlasQuietUntil&&infoKey!==atlasInfoKey){atlasInfoKey=infoKey;let popPoint=warpTarget||atlasFitFocus||{x:atlasX,z:atlasZ};showPopulation(popPoint.x,popPoint.z,v.level);let geo=hierarchy(atlasX,atlasZ),pol=politicalInfo(geo,atlasX,atlasZ);$('atlasInfo').textContent=({continent:'大陸',country:'国',province:'州',county:'郡',subcounty:'支郡',town:'街',district:'地区'})[v.level]+'地図 ｜ '+[geo.continent?.name,geo.country?.name,pol.province,pol.county,pol.subcounty,pol.role,geo.town?.name,geo.district?.name].filter(Boolean).join(' / ')+' ｜ X '+Math.round(atlasX)+' Z '+Math.round(atlasZ)}
 const target=w*s*.19,pow=Math.pow(10,Math.floor(Math.log10(Math.max(1,target)))),scale=[1,2,5,10].map(n=>n*pow).filter(n=>n<=target).pop()||pow;$('atlasScaleLine').style.width=scale/s+'px';$('atlasScaleText').textContent=scale>=1000?scale/1000+' km':scale+' m';$('atlasProgress').hidden=exact.length>=tileBounds(v).length;updateWarpPin()}
 function mapToWorld(px,py,w,h,s,cx,cz){return {x:cx+(px-w/2)*s,z:cz-(py-h/2)*s}}
 function worldToMap(a,b,w,h,s,cx,cz){return {x:w/2+(a-cx)/s,y:h/2-(b-cz)/s}}
