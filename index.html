@@ -608,7 +608,7 @@ function h(a,b){
 }
 // Match the exact two triangles used by the terrain mesh.
 function ground(a,b){const X=Math.floor(a/S)*S,Z=Math.floor(b/S)*S,u=(a-X)/S,v=(b-Z)/S,h1=h(X,Z),h2=h(X+S,Z),h3=h(X+S,Z+S),h4=h(X,Z+S);return u>=v?h1+(h2-h1)*u+(h3-h2)*v:h1+(h3-h4)*u+(h4-h1)*v}
-const EYE=1.68;function surface(a,b){let r=riverInfo(a,b),g=ground(a,b),deck=bridgeSurfaceAt(a,b,g);return deck!==null?Math.max(.12,deck):Math.max(.12,g,r.width&&Math.abs(r.d)<r.width*.5?r.water:.12)}
+const EYE=1.68;function surface(a,b){let r=riverInfo(a,b),g=ground(a,b),deck=bridgeSurfaceAt(a,b,g);return deck!==null?Math.max(.12,deck):Math.max(.12,travelGround(a,b,g),r.width&&Math.abs(r.d)<r.width*.5?r.water:.12)}
 const rd=(v,g)=>Math.abs(v-Math.round(v/g)*g);
 // Roads are a deterministic settlement graph, not a global lattice.
 const ROAD_REGION=1536,ROAD_TILE=192,roadRegions=new Map(),roadTiles=new Map(),roadLinks=new Map(),roadNodes=new Map();
@@ -1125,7 +1125,7 @@ function riverWaterTriangle(points,emit){
  for(let i=1;i<out.length-1;i++){let A=out[0],B=out[i],C=out[i+1],area=Math.abs((B.x-A.x)*(C.z-A.z)-(B.z-A.z)*(C.x-A.x));if(area<1e-7)continue;emit([A.x,A.y+.025,A.z],[B.x,B.y+.025,B.z],[C.x,C.y+.025,C.z]);count++}
  return count
 }
-function riverWaterChunk(X,Z,C,S,heights,emit){
+function riverWaterChunk(X,Z,C,S,baseHeights,emit){
  let N=C/S+1,verts=[],count=0;
  // Reject chunks outside the nearest river corridor before allocating vertices.
  let r=riverInfo(X+C/2,Z+C/2);if(!r.width||Math.abs(r.d)>r.width*.5+C*.72+S)return 0;
@@ -1211,13 +1211,29 @@ function bridgeStructure(a,s,X,Z,C,S,groundAt){
  }
  return count
 }
-function make(i,j){let a=[],detail=[],ob=[],X=i*C,Z=j*C,wet=false;const N=C/S+1,heights=[];for(let u=0;u<N;u++)for(let v=0;v<N;v++)heights.push(h(X+u*S,Z+v*S));for(let u=0;u<N-1;u++)for(let v=0;v<N-1;v++){let x=X+u*S,z=Z+v*S,h1=heights[u*N+v],h2=heights[(u+1)*N+v],h3=heights[(u+1)*N+v+1],h4=heights[u*N+v+1],q=(h1+h2+h3+h4)/4;if(Math.min(h1,h2,h3,h4)<.12)wet=true;quad(a,[x,h1,z],[x+S,h2,z],[x+S,h3,z+S],[x,h4,z+S],landscapeShade(land(x+2,z+2,q,false),h1,h2,h3,h4,S))}// Continuous paved surfaces: exact terrain clipping and rounded joins.
+// Local approach cuttings: lower only terrain that would penetrate a
+// verified bridge's grade-limited road deck. Leave the hydraulic bed intact
+// wherever it is already below the deck. Shared world-coordinate samples.
+function bridgeCutHeight(x,z,y,plans,step=4){
+ let out=y;
+ for(let {s,p} of plans){
+  let dx=s.b.x-s.a.x,dz=s.b.z-s.a.z,len=p.len,t=((x-s.a.x)*dx+(z-s.a.z)*dz)/(len*len),across=Math.abs((x-s.a.x)*dz-(z-s.a.z)*dx)/len;
+  let end=Math.max(0,-t*len,(t-1)*len),edge=Math.max(0,across-s.width*.5);
+  if(end>step*3||edge>step*3)continue;
+  let factor=(1-sm(cl((end-step*1.5)/(step*1.5),0,1)))*(1-sm(cl((edge-step*1.5)/(step*1.5),0,1)));
+  let deck=bridgeGradeHeight(p,t),target=deck-.18;
+  if(y>target)out=Math.min(out,mix(y,target,factor))
+ }return out
+}
+function travelGround(a,b,fallback){let i=Math.floor(a/C),j=Math.floor(b/C),c=chunks.get(i+','+j),g=c?.cutHeights;if(!g)return fallback;let N=C/S+1,u=(a-i*C)/S,v=(b-j*C)/S,x=cl(Math.floor(u),0,N-2),z=cl(Math.floor(v),0,N-2),p=u-x,q=v-z,A=g[x*N+z],B=g[(x+1)*N+z],D=g[(x+1)*N+z+1],E=g[x*N+z+1];return p>=q?A+(B-A)*p+(D-B)*q:A+(D-E)*p+(E-A)*q}
+function bridgeCutPlans(lines){let out=[];for(let s of lines){let p=bridgePlan(s);if(p)out.push({s,p})}return out}
+function make(i,j){let a=[],detail=[],ob=[],X=i*C,Z=j*C,wet=false;const N=C/S+1,heights=[],baseHeights=[],cutPlans=bridgeCutPlans(roadsInBox(X-16,Z-16,X+C+16,Z+C+16));for(let u=0;u<N;u++)for(let v=0;v<N;v++){let x=X+u*S,z=Z+v*S,y=h(x,z);baseHeights.push(y);heights.push(bridgeCutHeight(x,z,y,cutPlans,S))}for(let u=0;u<N-1;u++)for(let v=0;v<N-1;v++){let x=X+u*S,z=Z+v*S,h1=heights[u*N+v],h2=heights[(u+1)*N+v],h3=heights[(u+1)*N+v+1],h4=heights[u*N+v+1],q=(h1+h2+h3+h4)/4;if(Math.min(h1,h2,h3,h4)<.12)wet=true;quad(a,[x,h1,z],[x+S,h2,z],[x+S,h3,z+S],[x,h4,z+S],landscapeShade(land(x+2,z+2,q,false),h1,h2,h3,h4,S))}// Continuous paved surfaces: exact terrain clipping and rounded joins.
 const roadList=roadsInBox(X,Z,X+C,Z+C);
-function localGround(x,z){let u=cl(Math.floor((x-X)/S),0,N-2),v=cl(Math.floor((z-Z)/S),0,N-2),p=cl((x-X-u*S)/S,0,1),q=cl((z-Z-v*S)/S,0,1),h1=heights[u*N+v],h2=heights[(u+1)*N+v],h3=heights[(u+1)*N+v+1],h4=heights[u*N+v+1];return p>=q?h1+(h2-h1)*p+(h3-h2)*q:h1+(h3-h4)*p+(h4-h1)*q}
+function localGround(x,z,grid=heights){let u=cl(Math.floor((x-X)/S),0,N-2),v=cl(Math.floor((z-Z)/S),0,N-2),p=cl((x-X-u*S)/S,0,1),q=cl((z-Z-v*S)/S,0,1),h1=grid[u*N+v],h2=grid[(u+1)*N+v],h3=grid[(u+1)*N+v+1],h4=grid[u*N+v+1];return p>=q?h1+(h2-h1)*p+(h3-h2)*q:h1+(h3-h4)*p+(h4-h1)*q}
 
 const joins=new Map();
 function pave(poly,color,raise){if(poly.length>=3)drapeRoadPoly(poly,X,Z,C,S,localGround,(p,q,r)=>tri(a,p,q,r,color),raise)}
-function paveSegment(s,poly,color,raise){let plan=bridgePlan(s);if(!plan){pave(poly,color,raise);return}if(poly.length>=3)drapeRoadPoly(poly,X,Z,C,S,(x,z)=>bridgeRoadHeight(s,plan,x,z,localGround(x,z)),(p,q,r)=>tri(a,p,q,r,color),raise)}
+function paveSegment(s,poly,color,raise){let plan=bridgePlan(s);if(!plan){pave(poly,color,raise);return}if(poly.length>=3)drapeRoadPoly(poly,X,Z,C,S,(x,z)=>bridgeRoadHeight(s,plan,x,z,localGround(x,z,baseHeights)),(p,q,r)=>tri(a,p,q,r,color),raise)}
 for(const s of roadList){let style=ROAD_STYLE[s.kind]||ROAD_STYLE.local,color=style.color,raise=style.lift;paveSegment(s,roadFootprint(s,s.width),color,raise);
 for(const p of [s.a,s.b]){if(p.x+s.width/2<X||p.x-s.width/2>X+C||p.z+s.width/2<Z||p.z-s.width/2>Z+C)continue;let key=p.x.toFixed(5)+','+p.z.toFixed(5)+':'+s.kind,old=joins.get(key);if(!old||old.width<s.width)joins.set(key,{p,width:s.width,color,raise})}}
 for(const {p,width,color,raise} of joins.values()){let poly=[];for(let k=0;k<12;k++){let ang=k*Math.PI/6;poly.push([p.x+Math.cos(ang)*width/2,p.z+Math.sin(ang)*width/2])}pave(poly,color,raise)}
@@ -1228,7 +1244,7 @@ riverWaterChunk(X,Z,C,S,heights,(p,q,r)=>tri(a,p,q,r,[.23,.49,.62]));if(wet)quad
 const streetStats=streetInfrastructure(a,detail,site,pave);
 for(const q of lots){let A=q.x-q.w/2,B=q.z-q.d/2;if(A>=X&&A<X+C&&B>=Z&&B<Z+C)building(a,A,B,q.w,q.d,q.H,q.r,ob,q.type,detail,paintRoads,site,q)}
 for(const q of parcels){if(q.facility){facilityMesh(a,detail,q,site);site.used.push({...q,kind:'facility',owner:q})}else building(a,q.x-q.w/2,q.z-q.d/2,q.w,q.d,q.H,q.r,ob,q.type,detail,paintRoads,site,q)}
-for(let x=X;x<X+C;x+=8)for(let z=Z;z<Z+C;z+=8){let i=x/8,j=z/8,A=x+1+hash(i,j,51)*6,B=z+1+hash(i,j,52)*6,r=hash(i,j,53),ti=settledAt(A,B),di=districtAt(A,B,ti),t=ti.core,Y=ground(A,B);if(Y>1&&!riverAt(A,B)&&di?.type!=='農業地区'&&!road(A,B,ti)&&((t<.18&&r>(biome(A,B)==='森林'?.33:.88))||(t>.25&&r>.96))&&!site.used.some(q=>Math.abs(A-q.x)<q.w/2+.6&&Math.abs(B-q.z)<q.d/2+.6)&&!ob.some(b=>A>b[0]-1&&A<b[0]+b[2]+1&&B>b[1]-1&&B<b[1]+b[3]+1))tree(a,A,Y,B,3+r*5,hash(i,j,54))}let buffer=gl.createBuffer();gl.bindBuffer(gl.ARRAY_BUFFER,buffer);gl.bufferData(gl.ARRAY_BUFFER,localMesh(a,X,Z),gl.STATIC_DRAW);let detailBuffer=null;if(detail.length){detailBuffer=gl.createBuffer();gl.bindBuffer(gl.ARRAY_BUFFER,detailBuffer);gl.bufferData(gl.ARRAY_BUFFER,localMesh(detail,X,Z),gl.STATIC_DRAW)}return {i,j,buffer,n:a.length/6,ob,detailBuffer,detailN:detail.length/6,streetStats,facilities:parcels.filter(q=>q.facility)}}
+for(let x=X;x<X+C;x+=8)for(let z=Z;z<Z+C;z+=8){let i=x/8,j=z/8,A=x+1+hash(i,j,51)*6,B=z+1+hash(i,j,52)*6,r=hash(i,j,53),ti=settledAt(A,B),di=districtAt(A,B,ti),t=ti.core,Y=ground(A,B);if(Y>1&&!riverAt(A,B)&&di?.type!=='農業地区'&&!road(A,B,ti)&&((t<.18&&r>(biome(A,B)==='森林'?.33:.88))||(t>.25&&r>.96))&&!site.used.some(q=>Math.abs(A-q.x)<q.w/2+.6&&Math.abs(B-q.z)<q.d/2+.6)&&!ob.some(b=>A>b[0]-1&&A<b[0]+b[2]+1&&B>b[1]-1&&B<b[1]+b[3]+1))tree(a,A,Y,B,3+r*5,hash(i,j,54))}let buffer=gl.createBuffer();gl.bindBuffer(gl.ARRAY_BUFFER,buffer);gl.bufferData(gl.ARRAY_BUFFER,localMesh(a,X,Z),gl.STATIC_DRAW);let detailBuffer=null;if(detail.length){detailBuffer=gl.createBuffer();gl.bindBuffer(gl.ARRAY_BUFFER,detailBuffer);gl.bufferData(gl.ARRAY_BUFFER,localMesh(detail,X,Z),gl.STATIC_DRAW)}return {i,j,buffer,n:a.length/6,cutHeights:cutPlans.length?new Float32Array(heights):null,ob,detailBuffer,detailN:detail.length/6,streetStats,facilities:parcels.filter(q=>q.facility)}}
 
 const SKY_TILE=384,SKY_STRIDE=10;
 let skyWorker=null,skyFailed=false,skyJob=null,skyId=0,skyTiles=new Map(),skyPlan=[],skyPlanKey='',skyVersion=0,skyLast=0,skyBuffer=null,skyN=0,skySignature='',skyOX=0,skyOZ=0;
